@@ -1,0 +1,65 @@
+.extra-info {
+    font-size: 12px;
+    color: #888;
+    padding: 8px;
+    color: #000000;
+    background: #2ffac0;
+    font-weight: bold;
+}
+
+/* ===== Shopee Research CSS ===== */
+
+#shopee-research-table {
+    position: fixed;
+    bottom: 10px;
+    right: 10px;
+    width: 400px;
+    height: 250px;
+    background: white;
+    border: 1px solid #ccc;
+    border-radius: 8px;
+    overflow: auto;
+    z-index: 9999;
+    font-size: 12px;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+    display: none;
+}
+
+#shopee-research-toggle {
+    position: fixed;
+    bottom: 270px;
+    right: 10px;
+    z-index: 10000;
+    background: #ee4d2d;
+    color: white;
+    border: none;
+    padding: 8px 12px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-weight: bold;
+}
+
+#shopee-research-table table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+#shopee-research-table th,
+#shopee-research-table td {
+    border: 1px solid #ddd;
+    padding: 4px 6px;
+}
+
+#shopee-research-table th {
+    background: #f5f5f5;
+    cursor: pointer;
+}
+
+#shopee-research-table a {
+    color: #0077cc;
+    text-decoration: none;
+}
+
+#shopee-research-table a:hover {
+    text-decoration: underline;
+}

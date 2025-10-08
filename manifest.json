@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "Shopee Research Passive",
+  "version": "1.0",
+  "description": "Analisis produk Shopee tanpa login ulang",
+  "permissions": ["scripting", "activeTab"],
+  "host_permissions": ["https://shopee.co.id/*"],
+  "content_scripts": [
+    {
+      "matches": ["https://shopee.co.id/*"],
+      "js": ["content-script.js"],
+      "css": ["styles.css"]
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["injected.js"],
+      "matches": ["https://shopee.co.id/*"]
+    }
+  ]
+}
