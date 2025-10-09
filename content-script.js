@@ -1,7 +1,18 @@
 (function () {
   let shopeeData = [];
-  let shopeeFormated = [];
-  let sortState = { key: 'name', order: 'desc' }
+  let shopeeAll = [];
+
+  let sortState = { key: "name", order: "desc" };
+
+  let lastScrollTop = 0;
+
+  chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    if (msg.action === "activate") {
+      const interval = setInterval(() => {
+        if (waitForContainer()) clearInterval(interval);
+      }, 1000);
+    }
+  });
 
   const s = document.createElement("script");
   s.src = chrome.runtime.getURL("injected.js");
@@ -9,40 +20,52 @@
   (document.head || document.documentElement || document.body).appendChild(s);
 
   window.addEventListener("message", (event) => {
-    if (!event.data || event.data.__SHOPEE_RESEARCH_CAPTURE__ !== true) return;
-    shopeeData = event.data.payload;
-    shopeeFormated = shopeeData.map((p) => ({
-      itemid: p.itemid,
-      shopid: p.shopid,
-      name: p.item_basic?.name || "",
-      price: Math.round((p.item_basic?.price_min || 0) / 100000),
-      sold: p.item_basic?.sold || 0,
-      favorite: p.item_basic?.liked_count || 0,
-      store: p.item_basic?.shop_name || "",
-      ctime: p.item_basic?.ctime || 0,
-      rating: p.item_basic?.item_rating?.rating_star || null,
-      review: p.item_basic?.item_rating?.rating_count[0] || 0,
-    }));
+    if (event.data && event.data.__SHOPEE_RESEARCH_CAPTURE__ === true) {
+      let item = event.data.payload || [];
+      
+      if (event.data.type === "target") {
+        shopeeData = item;
+        shopeeAll = [...new Set([...shopeeAll, ...item])];
+        createTableUI();
+      } 
+      
+      if (event.data.type === "target_user" || event.data.type === "recommend_detail" || event.data.type === "recommend_post") {
+        shopeeAll = [...new Set([...shopeeAll, ...item])];
+        setTimeout(() => { renderAllCards(); }, 2000);
+      }
+    
+    }
   });
+
+  function setupScrollWatcher() {
+    window.addEventListener("scroll", () => {
+      const scrollTop =
+        document.documentElement.scrollTop || document.body.scrollTop;
+      const diff = Math.abs(scrollTop - lastScrollTop);
+
+      // Jika scroll jauh > 300px → kemungkinan batch produk baru
+      if (diff > 300) {
+        lastScrollTop = scrollTop;
+        renderAllCards();
+        createTableUI();
+      }
+    });
+  }
 
   function createTableUI() {
     if (document.getElementById("shopee-research-table")) return;
 
-    const container = document.createElement("div");
-    container.id = "shopee-research-table";
+    let parent = document.querySelector(".shopee-search-item-result");
 
-    const toggleBtn = document.createElement("button");
-    toggleBtn.id = "shopee-research-toggle";
-    toggleBtn.textContent = "📊 Lihat Data Produk";
+    const thirdChild = parent.children[1]; // This is the original "Third child" paragraph
 
-    toggleBtn.onclick = () => {
-      container.style.display =
-        container.style.display === "none" ? "block" : "none";
+    const newParagraph = document.createElement("div");
+    newParagraph.id = "shopee-research-table";
+    parent.insertBefore(newParagraph, thirdChild);
+
+    setTimeout(() => {
       updateTable();
-    };
-
-    document.body.appendChild(toggleBtn);
-    document.body.appendChild(container);
+    }, 1000);
   }
 
   function updateTable() {
@@ -62,14 +85,15 @@
           <th data-key="review" style="border:1px solid #ddd;">Review</th>
           <th data-key="sold" style="border:1px solid #ddd;">Terjual</th> 
           <th data-key="store" style="border:1px solid #ddd;">Toko</th> 
+          <th data-key="similar" style="border:1px solid #ddd;">Serupa</th> 
         </tr>
       </thead>
       <tbody>
-        ${shopeeFormated
+        ${shopeeData
           .map(
             (p) => `
           <tr>
-            <td style="border:1px solid #ddd; text-align:right;">${formatCtime(
+            <td style="border:1px solid #ddd; text-align:center;">${formatCtime(
               p?.ctime
             )}</td>
             <td style="border:1px solid #ddd;"><a href="${
@@ -81,12 +105,17 @@
             <td style="border:1px solid #ddd; text-align:center;">${formatNumber(
               p?.review
             )}</td>
-            <td style="border:1px solid #ddd; text-align:right;">${formatNumber(
+            <td style="border:1px solid #ddd; text-align:center;">${formatNumber(
               p?.sold
             )}</td>
-            <td style="border:1px solid #ddd;"><a href="${
+            <td style="border:1px solid #ddd; text-align:center;"><a href="${
               "https://shopee.co.id/shop/" + p.shopid
             }" target="_blank">${p.store}</a></td>
+            <td style="border:1px solid #ddd; text-align:center;"><a href="https://shopee.co.id/find_similar_products?catid=${
+              p.catid
+            }&itemid=${p.itemid}&shopid=${
+              p.shopid
+            }" target="_blank">LINK</a></td>
           </tr>
         `
           )
@@ -116,8 +145,18 @@
       th.addEventListener("click", () => {
         const key = th.getAttribute("data-key");
 
-        // Sorting logic
-        shopeeFormated.sort((a, b) => {
+        const table = document.querySelector("#productTable tbody");
+        if (!table) return;
+
+        if (table.children.length === 0) {
+          setTimeout(() => {
+            updateTable();
+          }, 1000);
+        }
+
+        const rows = Array.from(table.children);
+
+        shopeeData.sort((a, b) => {
           let valA = a[key];
           let valB = b[key];
 
@@ -131,7 +170,21 @@
         sortState.key = key;
         sortState.order = sortState.order === "asc" ? "desc" : "asc";
 
-        updateTable();
+        shopeeData.forEach((p, i) => {
+          const row = rows[i];
+          if (!row) return;
+
+          row.cells[0].innerHTML = formatCtime(p?.ctime);
+          row.cells[1].innerHTML = `<a href="${
+            "https://shopee.co.id/product/" + p.shopid + "/" + p.itemid
+          }" target="_blank">${p.name}</a>`;
+          row.cells[2].innerText = formatNumber(p?.favorite);
+          row.cells[3].innerText = formatNumber(p?.review);
+          row.cells[4].innerText = formatNumber(p?.sold);
+          row.cells[5].innerHTML = `<a href="${
+            "https://shopee.co.id/shop/" + p.shopid
+          }" target="_blank">${p.store}</a>`;
+        });
       });
     });
   }
@@ -139,16 +192,17 @@
   function processCard(item) {
     if (item.querySelector(".extra-info")) return;
 
-    let urlParams = new URLSearchParams(
-      item.querySelector("a.bg-shopee-primary")?.attributes?.href?.value
-    );
-    let { itemid, shopid } = Object.fromEntries(urlParams.entries());
+    
+    url = item.querySelector("a.contents")?.attributes?.href?.value;
+    if (!url) return;
 
-    let index = shopeeData.findIndex(
+    let { itemid, shopid } = parseShopeeURL(url);
+
+    let items = shopeeAll.find(
       (p) => p.itemid == itemid && p.shopid == shopid
     );
 
-    let items = shopeeData[index] || {};
+    if (!items) return;
 
     let container = item.querySelector("a.contents")?.firstElementChild;
 
@@ -157,15 +211,22 @@
     let info = document.createElement("div");
     info.className = "extra-info";
     info.innerHTML = `
-          <div>Upload : ${formatCtime(items?.item_basic?.ctime)}</div>
-          <div>Favorite : ${formatNumber(items?.item_basic?.liked_count)}</div>
-          <div>Review : ${formatNumber(
-            items?.item_basic?.item_rating?.rating_count[0]
-          )}</div>
-          <div>Sold : ${formatNumber(items?.item_basic?.sold)}</div>
+          <div>Upload : ${formatCtime(items.ctime)}</div>
+          <div>Favorite : ${formatNumber(items.favorite)}</div>
+          <div>Review : ${formatNumber(items.review)}</div>
+          <div>Sold : ${formatNumber(items.sold)}</div>
         `;
 
     container.appendChild(info);
+  }
+
+  function parseShopeeURL(url = location.href) {
+    const match = url.match(/i\.(\d+)\.(\d+)/);
+    if (!match) return null;
+    return {
+      shopid: match[1],
+      itemid: match[2],
+    };
   }
 
   function formatCtime(ctime) {
@@ -204,8 +265,11 @@
       observeContainer(container);
       renderAllCards();
       createTableUI();
+      setupScrollWatcher();
+
       return true;
     }
+
     return false;
   }
 
@@ -224,7 +288,12 @@
       }
     });
 
-    observer.observe(container, { childList: true, subtree: true });
+    observer.observe(container, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+    });
     console.log("ShopeeResearch: MutationObserver aktif ✅");
   }
 

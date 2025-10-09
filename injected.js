@@ -1,32 +1,35 @@
 // injected.js
 (function () {
-  const TARGET = "/api/v4/search/search_items";
+  let all = [
+    { name: "target", url: "/api/v4/search/search_items" },
+    { name: "target_user", url: "/api/v4/search/search_user" },
+    { name: "recommend_detail", url: "/api/v4/recommend/product_detail_page" },
+    { name: "recommend_post", url: "/api/v4/recommend/recommend_post" },
+  ];
 
-  function sendProducts(data, url) {
+  function sendProducts(data, type) {
     try {
       if (!data) return;
-      const items = data.items || (data.data && data.data.items);
-      console.log(items);
+      let items = [];
 
-      // if (!items || !Array.isArray(items)) return;
-      // for (const it of items) {
-      //   const item = it.item_basic || it;
-      //   if (!item) continue;
-      //   const payload = {
-      //     itemid: item.itemid ?? item.item_id ?? null,
-      //     shopid: item.shopid ?? null,
-      //     name: item.name ?? "",
-      //     price: Math.round((item.price_min ?? item.price ?? 0) / 100000),
-      //     sold: item.historical_sold ?? item.sold ?? 0,
-      //     rating: item.item_rating ? item.item_rating.rating_star : null,
-      //     url,
-      //   };
-      //   // only post minimal, non-sensitive data
-      //   window.postMessage({ __SHOPEE_RESEARCH__: true, payload }, "*");
-      // }
+      if (type == "target") {
+        items = data.items || [];
+      } else if (type == "target_user") {
+        items = data.data.users[0].items || [];
+      } else if (type == "recommend_detail") {
+        items = data.data.sections[0].units || [];
+      } else if (type == "recommend_post") {
+        items = data.data.sections[0]?.data.item || [];
+      } else {
+        return;
+      }
 
       window.postMessage(
-        { __SHOPEE_RESEARCH_CAPTURE__: true, payload: items },
+        {
+          __SHOPEE_RESEARCH_CAPTURE__: true,
+          payload: mapIntoDetail(items),
+          type: type,
+        },
         "*"
       );
     } catch (e) {
@@ -34,23 +37,51 @@
     }
   }
 
+  function mapIntoDetail(data) {
+
+    if (!data) return;
+
+    return data.map((p) => ({
+      itemid: p?.item_basic?.itemid || p.itemid,
+      shopid: p?.item_basic?.shopid || p.shopid,
+      name: p.item_basic?.name || p.name || "",
+      sold: p.item_basic?.sold || p.sold || 0,
+      favorite: p.item_basic?.liked_count || p.liked_count || 0,
+      store: p.item_basic?.shop_name || p.shop_name || "",
+      ctime: p.item_basic?.ctime || p.ctime || 0,
+      rating:
+        p.item_basic?.item_rating?.rating_star ||
+        p.item_rating?.rating_star ||
+        null,
+      review:
+        p.item_basic?.item_rating?.rating_count[0] ||
+        p.item_rating?.rating_count[0] ||
+        0,
+      catid: p.item_basic?.catid || p.catid || null,
+    }));
+  }
+
   const origFetch = window.fetch;
   window.fetch = async function () {
     const resp = await origFetch.apply(this, arguments);
     const url = arguments[0];
-    try {
-      if (typeof url === "string" && url.includes(TARGET)) {
-        resp
-          .clone()
-          .text()
-          .then((txt) => {
-            try {
-              sendProducts(JSON.parse(txt), url);
-            } catch (e) {}
-          })
-          .catch(() => {});
-      }
-    } catch (e) {}
+
+    all.map((item) => {
+      try {
+        if (typeof url === "string" && url.includes(item.url)) {
+          resp
+            .clone()
+            .text()
+            .then((txt) => {
+              try {
+                sendProducts(JSON.parse(txt), item.name);
+              } catch (e) {}
+            })
+            .catch(() => {});
+        }
+      } catch (e) {}
+    });
+
     return resp;
   };
 
@@ -64,15 +95,17 @@
     };
     X.prototype.send = function () {
       this.addEventListener("load", function () {
-        try {
-          if (this._url && this._url.includes(TARGET)) {
-            const text = this.responseText;
-            try {
-              const json = JSON.parse(text);
-              sendProducts(json, this._url);
-            } catch (e) {}
-          }
-        } catch (e) {}
+        all.map((item) => {
+          try {
+            if (this._url && this._url.includes(item.url)) {
+              const text = this.responseText;
+              try {
+                const json = JSON.parse(text);
+                sendProducts(json, item.name);
+              } catch (e) {}
+            }
+          } catch (e) {}
+        });
       });
       return send.apply(this, arguments);
     };
